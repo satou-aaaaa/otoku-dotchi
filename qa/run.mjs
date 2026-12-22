@@ -1,4 +1,4 @@
-// どっちがお得？の検査。問題の作り方（10種類×3000問：選び肢・答えは1つ・答えと2段目の計算のしかたが別に書いた計算どおり・出典がある）・
+// どっちがお得？の検査。問題の作り方（13種類×3000問：選び肢・答えは1つ・答えと2段目の計算のしかたが別に書いた計算どおり・出典がある）・
 // 今日の5問と上級の組み方（3年分）・とことんの並び（何百回作って1回の中で重ならない）・通しで遊ぶ・まちがい・ヒント・続きから・
 // 上級・練習・とことん・計算帳・実績・カレンダー・あとから・文字の大きさ・言い方（公式の情報の代わりにしない）・スマホ幅・PWA・引き継ぎ・見やすさを確かめる。
 // 使い方: node qa/run.mjs   失敗があれば終了コード 1。結果は qa-report/report.md。
@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { checkTransfer } from "./transfer-check.mjs";
 import { checkSwStall } from "./sw-check.mjs";
 import { checkDepth } from "./depth-check.mjs";
@@ -43,6 +44,12 @@ function resolve(kind, q) {
     const [, p, a, c] = m(/^([\d,]+)円の.+?。A店は(\d)割引、B店は([\d,]+)円引き/), ya = num(p) * (10 - a) / 10, yb = num(p) - num(c), d = Math.abs(ya - yb);
     const want = d === 0 ? "同じ" : `${ya < yb ? "A店" : "B店"}が${d.toLocaleString("en-US")}円安い`; return { ok: (v) => v === want, g: "sa" };
   }
+  if (kind === "waribikizei") { const [, p, a] = m(/^税抜([\d,]+)円の.+?が(\d)割引。レジで消費税10%がかかる/); return { ok: yenIs(num(p) * (10 - a) / 10 * (100 + TAXR) / 100), g: "kakeru" }; }
+  if (kind === "kurabezei") {
+    const [, y, a, q] = m(/A店は税込([\d,]+)円の(\d)割引。B店は税抜([\d,]+)円で、レジで消費税10%/), ya = num(y) * (10 - a) / 10, yb = num(q) * (100 + TAXR) / 100, d = Math.abs(ya - yb);
+    const want = d === 0 ? "同じ" : `${ya < yb ? "A店" : "B店"}が${d.toLocaleString("en-US")}円安い`; return { ok: (v) => v === want, g: "sa" };
+  }
+  if (kind === "motozei") { const [, a, y] = m(/^(\d)割引のあと、消費税10%がかかって、([\d,]+)円を払った/); return { ok: yenIs(num(y) * 100 / (100 + TAXR) * 10 / (10 - a)), g: "modoshi" }; }
   if (kind === "point") { const [, p] = m(/で(\d+)%のポイント/), e = Math.round(num(p) / (100 + num(p)) * 1000) / 10; return { ok: (v) => v === `約${e}%`, g: "modoshi" }; }
   if (kind === "nijuu") { const [, h, a, b] = m(/が(半額|(\d)割引)。レジでさらに(\d)割引/), x = h === "半額" ? 5 : num(a); return { ok: (v) => v === `${100 - (10 - x) * (10 - b)}%引き`, g: "kakeru" }; }
   return null;
@@ -74,7 +81,7 @@ function resolve(kind, q) {
   check(`問題：${G.KINDS.length}種類×${N}問で、選び肢4つ・答えは1つ・答えと計算のしかたが別に書いた計算どおり・出典がある`, Object.keys(bad).length === 0, JSON.stringify(bad));
   const total = Object.values(seen).reduce((a, s) => a + s.size, 0), few = G.KINDS.filter((k) => seen[k.id].size < 6).map((k) => `${k.id}:${seen[k.id].size}`);
   check("問題の数：全部で300通り以上・どの種類も6通り以上（好きなだけ遊んでも同じ問題が続かない。game-dev.md F6）", total >= 300 && few.length === 0, `${total}通り ${few.join(",")}`);
-  check("問題：種類は10（やさしい3・ふつう3・むずかしい4）", G.KINDS.length === 10 && [0, 1, 2].map((l) => G.kindsOf(l).length).join() === "3,3,4");
+  check("問題：種類は13（やさしい3・ふつう3・むずかしい7。むずかしい3つは 2026-12-24 から）", G.KINDS.length === 13 && [0, 1, 2].map((l) => G.kindsOf(l).length).join() === "3,3,7" && [0, 1, 2].map((l) => G.kindsOf(l, "2026-12-23").length).join() === "3,3,4");
   const gs = new Set(); for (const k of G.KINDS) for (let s = 0; s < 50; s++) gs.add(G.make(`${k.id}|g${s}`).grp);
   check("2段目は4つの計算のしかたが全部答えに出る", ["kakeru", "sa", "hitotsu", "modoshi"].every((x) => gs.has(x)) && Object.keys(G.GROUPS).length === 4);
   check("消費税は標準税率10%だけ（軽減税率の8%は問いに出さない）・税の問いは10%と書く", G.TAX === TAXR && G.KINDS.every((k) => { for (let s = 0; s < 50; s++) { const q = G.make(`${k.id}|u${s}`).q; if (/税/.test(q) && (!/消費税10%/.test(q) || /8%/.test(q))) return false; } return true; }));
@@ -98,10 +105,28 @@ function resolve(kind, q) {
     if (i < 60) [...dk, ...hk].forEach((k) => cover.add(k));
   }
   check("今日の5問（やさしい2・ふつう2・むずかしい1、種類は重ねない）と上級（むずかしい3・今日のむずかしいと別）を3年分作れる", bad.length === 0, bad.slice(0, 5).join(","));
-  check("2か月のうちに10種類が全部出る・前の日と同じ組の日が少ない", cover.size === 10 && sameAsPrev < 120, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
+  check("2か月のうちに10種類が全部出る（2026-12-24 から出る3つは別に見る）・前の日と同じ組の日が少ない", cover.size >= 10 && sameAsPrev < 120, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-11-17 に作ったもの）
   const P0 = G.make(G.dailyTags("2026-11-17")[0]);
   check("第1回（2026-11-17）の1問目が作ったときのまま（並べ替え・削除で過去の日の問題を変えない）", `${P0.kind}:${P0.v}` === PIN, `${P0.kind}:${P0.v}`);
+}
+
+{
+  // おもしろさ（2026-12-22）：上級の種類が4つしか無く、69%が前の日の上級と同じ種類だった（新しい種類を3つ足して直した） → 2026-12-24 以降の日から直した。過去の日は変えない（gensen-ikura#25・#26 と同じ形）
+  const h = createHash("sha1");
+  for (let i = 0; i < 47; i++) { const d = new Date(Date.parse("2026-11-07") + i * 864e5).toISOString().slice(0, 10); for (const t of [...G.dailyTags(d), ...G.hardTags(d)]) { const P = G.make(t); h.update(JSON.stringify([t, P.q, P.opts, P.ans])); } }
+  check("過去の日（2026-11-07〜12-23）の問題は、直しても変わらない", h.digest("hex").slice(0, 16) === "b6db7454bb337b6d");
+  const kd = (t) => t.split("|")[0];
+  let n = 0, same = 0, extra = 0, prev1 = [];
+  for (let i = 0; i < 365 * 3; i++) {
+    const d = new Date(Date.parse(G.HARD_FROM) + i * 864e5).toISOString().slice(0, 10), ks = G.hardTags(d).map(kd);
+    if (i >= 1) { n += 3; same += ks.filter((k) => prev1.includes(k)).length; }
+    prev1 = ks;
+  }
+  check("2026-12-24 以降の3年分：上級に、前の日の上級と同じ種類が出ない", n > 3000 && same === 0, `前の日と同じ ${same}/${n}`);
+  { const seen = new Set(), old = new Set(); for (let i = 0; i < 60; i++) { const d = new Date(Date.parse(G.HARD_FROM) + i * 864e5).toISOString().slice(0, 10); [...G.dailyTags(d), ...G.hardTags(d)].forEach((t) => seen.add(t.split("|")[0])); }
+    for (let i = 0; i < 47; i++) { const d = new Date(Date.parse("2026-11-07") + i * 864e5).toISOString().slice(0, 10); [...G.dailyTags(d), ...G.hardTags(d)].forEach((t) => old.add(t.split("|")[0])); }
+    check("新しい3種類（割引してから税込・税込と税別くらべ・割引と税込からもどす）は 2026-12-24 から2か月で全部出て、それより前の日には出ない", seen.size === 13 && ["waribikizei", "kurabezei", "motozei"].every((k) => seen.has(k) && !old.has(k)), `${seen.size}種類`); }
 }
 
 // ---- 2. ファイルの中身 ----
@@ -533,7 +558,7 @@ try {
   await q.close(); }
 { const q = await newPage(); await closeHow(q);
   await q.evaluate(() => { localStorage.setItem("otk-v1", JSON.stringify({ v: 1, tut: true, days: {}, hdays: {}, adays: {}, dex: { constructor: 1, toString: 2, waribiki: 1 }, runs: {}, kofi: {}, ach: {}, ebest: 0 })); }); await q.reload(); await q.waitForTimeout(150);
-  check("記録に constructor などの鍵が入っても、計算帳と実績の種類に数えない（CodeRabbit funka-level#1）", (await q.textContent("#go-dex")).includes("1/10") && await q.evaluate(() => __nm.tally(__nm.load()).kinds) === 1, await q.textContent("#go-dex"));
+  check("記録に constructor などの鍵が入っても、計算帳と実績の種類に数えない（CodeRabbit funka-level#1）", (await q.textContent("#go-dex")).includes("1/13") && await q.evaluate(() => __nm.tally(__nm.load()).kinds) === 1, await q.textContent("#go-dex"));
   await q.close(); }
 { const bad = G.KINDS.filter((k) => { for (let i = 0; i < 200; i++) if (!["kakeru", "sa", "hitotsu", "modoshi"].includes(G.make(`${k.id}|g${i}`).grp)) return true; return false; }).map((k) => k.id);
   check("2段目「どう計算した？」：どの種類の問題も答えは4つのどれか・選び肢は4つ", bad.length === 0 && Object.keys(G.GROUPS).join() === "kakeru,sa,hitotsu,modoshi", bad.join(",")); }

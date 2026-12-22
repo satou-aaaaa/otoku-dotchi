@@ -108,6 +108,26 @@
       return { media: MEDIA[md], q: `${yen(P)}の${it}が${name}。レジでさらに${b}割引。もとの値段から見て、全部で何%引き？`, opts: optsOf(R, `${tot}%引き`, [`${10 * a + 10 * b}%引き`, `${tot - 5}%引き`, `${tot + 5}%引き`, `${a * b * 10}%引き`, `${tot + 10}%引き`], 4), ans: `${tot}%引き`, grp: "kakeru", v: `${it}:${P}:${a}:${b}:${md}`,
         why: `${yen(P)} × ${(10 - a) / 10} ＝ ${yen(P * (10 - a) / 10)}。さらに × ${(10 - b) / 10} ＝ ${yen(P * (10 - a) * (10 - b) / 100)}。もとの ${100 - tot}%なので ${tot}%引きです（${10 * a + 10 * b}%引きではありません）。` };
     },
+    // 割引してから税込（2026-12-24 から）
+    waribikizei(R) {
+      const P = ri(R, 5, 50) * 100, a = ri(R, 1, 4), d = P * (10 - a) / 10, y = d * (100 + TAX) / 100, it = pick(R, ITEM), md = ri(R, 0, MEDIA.length - 1);
+      return { media: MEDIA[md], q: `税抜${yen(P)}の${it}が${a}割引。レジで消費税10%がかかる。払うのはいくら？`, opts: optsOf(R, yen(y), [yen(d), yen(P * (100 + TAX) / 100), yen(P * (11 - a) / 10), yen(d + 10), yen(P - a * 100 + 10)], 4), ans: yen(y), grp: "kakeru", v: `${it}:${P}:${a}:${md}`,
+        why: `${yen(P)} × ${(10 - a) / 10} ＝ ${yen(d)}（割引のあと）。消費税10%を入れて × 1.1 ＝ ${yen(y)}です。割引の${a * 10}%と税の10%は、足したり引いたりしません。` };
+    },
+    // 税込の割引と、税別の値段をくらべる（2026-12-24 から）
+    kurabezei(R) {
+      const Y = ri(R, 10, 50) * 100, a = ri(R, 1, 3), ya = Y * (10 - a) / 10, it = pick(R, ITEM), md = ri(R, 0, MEDIA.length - 1);
+      let Q = ri(R, 5, 40) * 100 + ri(R, 0, 9) * 10; if (Q * (100 + TAX) / 100 === ya) Q += 10;
+      const yb = Q * (100 + TAX) / 100, d = Math.abs(ya - yb), who = ya < yb ? "A店" : "B店", oth = ya < yb ? "B店" : "A店", d2 = Math.abs(ya - Q), who2 = ya < Q ? "A店" : "B店";
+      return { media: MEDIA[md], q: `${it}。A店は税込${yen(Y)}の${a}割引。B店は税抜${yen(Q)}で、レジで消費税10%がかかる。どちらがいくら安い？`, opts: optsOf(R, `${who}が${fmt(d)}円安い`, [`${oth}が${fmt(d)}円安い`, "同じ", `${who2}が${fmt(d2)}円安い`, `${who === "A店" ? "B店" : "A店"}が${fmt(d2)}円安い`, `${who}が${fmt(d * 2)}円安い`, `${oth}が${fmt(d * 2)}円安い`], 4), ans: `${who}が${fmt(d)}円安い`, grp: "sa", v: `${it}:${Y}:${a}:${Q}:${md}`,
+        why: `A店は ${yen(Y)} × ${(10 - a) / 10} ＝ ${yen(ya)}。B店は税抜${yen(Q)} × 1.1 ＝ ${yen(yb)}。税込にそろえてくらべると、${who}が ${yen(d)}安いです（税抜のまま${yen(Q)}とくらべてはいけません）。` };
+    },
+    // 割引と消費税から、割引前の税抜（2026-12-24 から）
+    motozei(R) {
+      const P = ri(R, 5, 50) * 100, a = ri(R, 1, 4), d = P * (10 - a) / 10, Y = d * (100 + TAX) / 100, it = pick(R, ITEM), md = ri(R, 0, MEDIA.length - 1);
+      return { media: MEDIA[md], q: `${a}割引のあと、消費税10%がかかって、${yen(Y)}を払った${it}。割引する前の税抜の値段は？`, opts: optsOf(R, yen(P), [yen(Y * 10 / (10 - a)), yen(d), yen(Y * (10 + a) / 10 / (1 + TAX / 100)), yen(Y - a * 100)], 4), ans: yen(P), grp: "modoshi", v: `${it}:${P}:${a}:${md}`,
+        why: `${yen(Y)} ÷ 1.1 ＝ ${yen(d)}（割引のあとの税抜）。さらに ÷ ${(10 - a) / 10} ＝ ${yen(P)}です。税込のまま ÷ ${(10 - a) / 10} ではありません。` };
+    },
     // 割引後からもとの値段
     moto(R) {
       const P = ri(R, 5, 60) * 100, a = ri(R, 1, 5), y = P * (10 - a) / 10, it = pick(R, ITEM), md = ri(R, 0, MEDIA.length - 1);
@@ -127,10 +147,15 @@
     { id: "point", lv: 2, name: "ポイント還元", src: ["mext"], look: "払ったお金と、手に入れた分の合計でわります。", key: "10%ポイントは、約9.1%引きと同じ" },
     { id: "nijuu", lv: 2, name: "2回の割引", src: ["mext"], look: "割引を2回かけ算します。足し算ではありません。", key: "半額のさらに2割引は60%引き（70%引きではない）" },
     { id: "moto", lv: 2, name: "もとの値段", src: ["mext"], look: "引いたあとの値段を、（1 − 割合）でわります。", key: "もとの値段 ＝ 引いたあと ÷ 0.7（3割引のとき）" },
+    // 2026-12-24 から出す種類（from）。上級の種類が4つしか無く、毎日3問を前の日と重ねずに出せなかったので足した。出す日の前（〜12-23）の問題は変えない
+    { id: "waribikizei", lv: 2, from: "2026-12-24", name: "割引してから税込", src: ["mext", "sogaku", "zeiritsu"], look: "割引のあとの値段に、1.1をかけます。割合を足し引きしません。", key: "割引のあと × 1.1（消費税10%）" },
+    { id: "kurabezei", lv: 2, from: "2026-12-24", name: "税込と税別くらべ", src: ["mext", "sogaku", "zeiritsu"], look: "両方を税込の値段にそろえてから、引き算します。", key: "税抜 × 1.1 ＝ 税込。そろえてからくらべる" },
+    { id: "motozei", lv: 2, from: "2026-12-24", name: "割引と税込からもどす", src: ["mext", "sogaku", "zeiritsu"], look: "税込を1.1でわり、さらに割引のあとの割合でわります。", key: "もとの税抜 ＝ 税込 ÷ 1.1 ÷（1 − 割引の割合）" },
   ];
   for (const k of KINDS) k.make = MK[k.id];
   const BY = Object.fromEntries(KINDS.map((k) => [k.id, k]));
-  const kindsOf = (lv) => KINDS.filter((k) => k.lv === lv).map((k) => k.id);
+  // date を渡すと、その日に出す種類だけ（from より前の日は新しい種類を入れない＝過去の日の問題を変えない）。渡さないと全部（練習・とことん・計算帳）
+  const kindsOf = (lv, date) => KINDS.filter((k) => k.lv === lv && (!k.from || !date || !/^\d{4}-\d\d-\d\d$/.test(date) || date >= k.from)).map((k) => k.id);
 
   // part:seedOf:begin（shared-workflows の template/parts/data/seedOf.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
   function seedOf(str) { let h = 2166136261; for (const ch of String(str)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -150,15 +175,42 @@
 
   // 今日の5問（やさしい2・ふつう2・むずかしい1）。種類は重ねない
   function dailyTags(date) {
-    const R = rng(seedOf("day:" + date)), e = pickN(R, kindsOf(0), 2), n = pickN(R, kindsOf(1), 2), h = pickN(R, kindsOf(2), 1);
+    const R = rng(seedOf("day:" + date)), e = pickN(R, kindsOf(0, date), 2), n = pickN(R, kindsOf(1, date), 2), h = pickN(R, kindsOf(2, date), 1);
     return [...e, ...n, ...h].map((id, i) => `${id}|${date}:d${i}`);
   }
-  // 上級の3問（むずかしいだけ・今日の5問のむずかしいとは別の種類）
+  // 上級の3問（むずかしいだけ・今日の5問のむずかしいとは別の種類）。
+  // 2026-12-24 以降の日は、前の日の上級に出た種類を出さず、前の2日の種類も後回しにする（毎日同じ問いが続かないように）。
+  // 1日3つを前の日と重ねずに、今日のむずかしいも除いて出すには、むずかしい種類が7つ以上要る。過去の日（〜12-23）は今までの選び方のまま変えない
+  const HARD_FROM = "2026-12-24", HARD_EXTRA = [];
+  const DAY = 864e5, dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const hardOld = (date) => {
+    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date));
+    return pickN(R, kindsOf(2, date).filter((x) => x !== dh), 3);
+  };
+  const hardMemo = new Map();
+  function hardKinds(date) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || date < HARD_FROM) return hardOld(date);
+    if (hardMemo.has(date)) return hardMemo.get(date);
+    // HARD_FROM から順に決める（前の日の結果を使うため）。同じ日付はいつも同じ結果になる
+    for (let ms = Date.parse(HARD_FROM); dayStr(ms) <= date; ms += DAY) {
+      const d = dayStr(ms);
+      if (hardMemo.has(d)) continue;
+      const p1 = hardKinds(dayStr(ms - DAY)), p2 = hardKinds(dayStr(ms - 2 * DAY));
+      const dh = dailyTags(d)[4].split("|")[0], R = rng(seedOf("hard:" + d));
+      // まずむずかしい種類から（前の2日を避ける→前の日を避ける）、足りなければ足すふつうの種類を1つ、まだ足りなければ残りの順
+      const main = kindsOf(2, d).filter((x) => x !== dh), ext = HARD_EXTRA.filter((x) => x !== dh), h = pickN(R, main.filter((x) => !p1.includes(x) && !p2.includes(x)), 3);
+      const add = (arr, k = 3) => { if (h.length < 3) h.push(...pickN(R, arr.filter((x) => !h.includes(x)), Math.min(k, 3 - h.length))); };
+      add(main.filter((x) => !p1.includes(x)));
+      add(ext.filter((x) => !p1.includes(x) && !p2.includes(x)), 1); add(ext.filter((x) => !p1.includes(x)), 1);
+      add(main); add(ext);
+      hardMemo.set(d, h);
+    }
+    return hardMemo.get(date);
+  }
   function hardTags(date) {
-    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2).filter((x) => x !== dh), 3);
-    return h.map((id, i) => `${id}|${date}:h${i}`);
+    return hardKinds(date).map((id, i) => `${id}|${date}:h${i}`);
   }
 
-  const OTK = { KINDS, BY, GROUPS, LV, SRC, TAX, kindsOf, seedOf, rng, make, keyOf, dailyTags, hardTags, pickN };
+  const OTK = { KINDS, BY, GROUPS, LV, SRC, TAX, kindsOf, seedOf, rng, make, keyOf, dailyTags, hardTags, HARD_FROM, HARD_EXTRA, pickN };
   if (typeof module !== "undefined" && module.exports) module.exports = OTK; else root.OTK = OTK;
 })(typeof self !== "undefined" ? self : this);
